@@ -228,6 +228,14 @@ bind("SUPER + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }))
 bind("SUPER + SHIFT + T",     hl.dsp.window.float({ action = "toggle" }))
 bind("SUPER + W",             hl.dsp.group.toggle())
 
+-- Move the window along the strip. No event fires for that, so refresh the bar dots here.
+local function swap(side)
+    return function()
+        hl.dispatch(hl.dsp.layout("swapcol " .. side))
+        push_dots()
+    end
+end
+
 -- Directions: SUPER focus, +SHIFT move window, +CTRL focus monitor, +SHIFT+CTRL move to monitor.
 -- Left/right slide along the strip.
 local directions = {
@@ -237,7 +245,7 @@ local directions = {
 for key, dir in pairs(directions) do
     local side = dir:sub(1, 1)
     local move = hl.dsp.window.move({ direction = dir })
-    if side == "l" or side == "r" then move = hl.dsp.layout("swapcol " .. side) end
+    if side == "l" or side == "r" then move = swap(side) end
     bind("SUPER + " .. key,                hl.dsp.focus({ direction = dir }))
     bind("SUPER + SHIFT + " .. key,        move)
     bind("SUPER + CTRL + " .. key,         hl.dsp.focus({ monitor = side }))
@@ -245,7 +253,7 @@ for key, dir in pairs(directions) do
 end
 for key, side in pairs({ Page_Down = "r", U = "r", mouse_down = "r", Page_Up = "l", I = "l", mouse_up = "l" }) do
     bind("SUPER + " .. key,        hl.dsp.layout("focus " .. side))
-    bind("SUPER + CTRL + " .. key, hl.dsp.layout("swapcol " .. side))
+    bind("SUPER + CTRL + " .. key, swap(side))
 end
 hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
 
@@ -269,6 +277,54 @@ for i, name in ipairs(workspaces) do
     end
     bind("SUPER + " .. i,         go(hl.dsp.focus({ workspace = i })))
     bind("SUPER + SHIFT + " .. i, go(hl.dsp.window.move({ workspace = i })))
+end
+
+-- Bar dots: tell the noctalia plugin (dips/workspace-dots) which windows are in the
+-- current strip, one dot per column. An empty workspace still gets one dot.
+-- Global, because the plugin calls it through hyprctl when it starts.
+local last_focused = {} -- workspace id -> strip window focused last (floating ones have no dot)
+function push_dots()
+    local ws = hl.get_active_workspace()
+    if not ws then return end
+    local function column(w)
+        local l = w and w.layout
+        return l and l.column and l.column.index
+    end
+    local focused = hl.get_active_window()
+    if not (focused and focused.workspace and focused.workspace.id == ws.id and column(focused)) then
+        focused = nil
+    end
+    local current = focused and column(focused)
+    if focused then last_focused[ws.id] = focused.address end
+    local first, order = {}, {}
+    for _, w in ipairs(hl.get_workspace_windows(ws)) do
+        local c = column(w)
+        if c and not current and w.address == last_focused[ws.id] then current = c end
+        if c and not first[c] then
+            first[c] = w.address
+            order[#order + 1] = c
+        end
+    end
+    table.sort(order)
+    local ids = {}
+    for i, c in ipairs(order) do ids[i] = first[c] end
+    if #ids == 0 then ids[1] = "none" end
+    hl.exec_cmd(("noctalia msg plugin dips/workspace-dots:dots all windows '%s|%s'")
+        :format(first[current or order[1]] or ids[1], table.concat(ids, ",")))
+end
+
+local dots_pending = false
+local function queue_dots() -- wait for the event to settle, and merge bursts
+    if dots_pending then return end
+    dots_pending = true
+    hl.timer(function()
+        dots_pending = false
+        push_dots()
+    end, { timeout = 30, type = "oneshot" })
+end
+for _, event in ipairs({ "workspace.active", "window.active", "window.open", "window.destroy",
+                         "window.move_to_workspace", "window.update_state" }) do
+    hl.on(event, queue_dots)
 end
 
 -- Special workspaces

@@ -1,0 +1,13 @@
+id           = "dips/workspace-dots"
+name         = "Workspace dots"
+version      = "1.0.0"
+plugin_api   = 34
+author       = "dips"
+icon         = "point"
+description  = "Dots for the windows in the current Hyprland workspace."
+dependencies = ["hyprctl"]
+
+[[widget]]
+id    = "dots"
+entry = "widget.luau"
+hover_highlight = false
