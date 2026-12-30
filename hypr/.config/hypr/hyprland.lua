@@ -171,6 +171,17 @@ hl.window_rule({ match = { class = "(?i)^slack$" },   workspace = "special:slack
 hl.window_rule({ match = { class = "(?i)^discord$" }, workspace = "special:discord silent" })
 hl.window_rule({ match = { class = "(?i)^spotify$" }, workspace = "special:spotify silent" })
 
+-- Keep each special workspace to its own app: anything else opened while it is showing
+-- (a link clicked in Slack, say) goes to the normal workspace. Dialogs stay.
+hl.on("window.open", function(w)
+    local ws = w and w.workspace
+    if not (ws and ws.special) or w.floating or w.class == "" then return end
+    local app, normal = ws.name:gsub("^special:", ""), hl.get_active_workspace()
+    if normal and not w.class:lower():find(app, 1, true) then
+        hl.dispatch(hl.dsp.window.move({ window = w, workspace = normal.id }))
+    end
+end)
+
 -- Fix some dragging issues with XWayland (from the default config)
 hl.window_rule({
     match = { class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false },
@@ -255,7 +266,31 @@ for key, side in pairs({ Page_Down = "r", U = "r", mouse_down = "r", Page_Up = "
     bind("SUPER + " .. key,        hl.dsp.layout("focus " .. side))
     bind("SUPER + CTRL + " .. key, swap(side))
 end
-hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
+
+-- Three-finger swipe: slides the strip, or closes the special workspace (Slack,
+-- Discord, Spotify) if one is open.
+local function close_special()
+    local ws = hl.get_active_special_workspace()
+    if ws then hl.dispatch(hl.dsp.workspace.toggle_special((ws.name:gsub("^special:", "")))) end
+end
+
+local swipe_closes = false
+local function set_swipe(closes)
+    hl.gesture({ fingers = 3, direction = "horizontal", action = closes and close_special or "scroll_move" })
+    swipe_closes = closes
+end
+set_swipe(false)
+
+local function update_swipe() -- delayed, so a swipe is never replaced while it is running
+    hl.timer(function()
+        local closes = hl.get_active_special_workspace() ~= nil
+        if closes == swipe_closes then return end
+        hl.gesture({ fingers = 3, direction = "horizontal", action = "unset" })
+        set_swipe(closes)
+    end, { timeout = 20, type = "oneshot" })
+end
+hl.on("workspace.special_active", update_swipe)
+hl.on("config.reloaded", update_swipe)
 
 -- Resize
 local rep = { repeating = true }
