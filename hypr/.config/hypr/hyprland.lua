@@ -142,7 +142,10 @@ hl.config({
         },
     },
 
-    binds = { scroll_event_delay = 0 },
+    binds = {
+        scroll_event_delay               = 0,
+        hide_special_on_workspace_change = true, -- don't leave Slack etc. covering it
+    },
 })
 
 hl.device({ name = "gxt7863:00-27c6:01e0-touchpad", accel_profile = "adaptive" })
@@ -303,16 +306,27 @@ bind("SUPER + mouse:273",     hl.dsp.window.resize(), { mouse = true })
 
 -- Workspaces: each one is its own strip of windows
 local workspaces = { "Personal", "Work" } -- SUPER + 1, SUPER + 2, ...
-for i, name in ipairs(workspaces) do
-    local function go(action)
-        return function()
-            hl.dispatch(action)
-            hl.exec_cmd(("noctalia msg osd-show stack-2 '%s'"):format(name))
-        end
+local function go(i, move_window)
+    if move_window then
+        hl.dispatch(hl.dsp.window.move({ workspace = i }))
+    else
+        hl.dispatch(hl.dsp.focus({ workspace = i }))
     end
-    bind("SUPER + " .. i,         go(hl.dsp.focus({ workspace = i })))
-    bind("SUPER + SHIFT + " .. i, go(hl.dsp.window.move({ workspace = i })))
+    hl.exec_cmd(("noctalia msg osd-show stack-2 '%s'"):format(workspaces[i]))
 end
+for i = 1, #workspaces do
+    bind("SUPER + " .. i,         function() go(i) end)
+    bind("SUPER + SHIFT + " .. i, function() go(i, true) end)
+end
+
+-- Four-finger swipe: left for the next workspace, right for the previous one
+local function swipe_workspace(by)
+    local ws = hl.get_active_workspace()
+    local target = ws and ws.id and ws.id + by
+    if target and workspaces[target] then go(target) end
+end
+hl.gesture({ fingers = 4, direction = "left",  action = function() swipe_workspace(1) end })
+hl.gesture({ fingers = 4, direction = "right", action = function() swipe_workspace(-1) end })
 
 -- Bar dots: tell the noctalia plugin (dips/workspace-dots) which windows are in the
 -- current strip, one dot per column. An empty workspace still gets one dot.
