@@ -104,6 +104,9 @@ hl.config({
         disable_hyprland_logo    = true,
         disable_splash_rendering = true,
         vrr                      = 0,
+        -- Keep windows maximized when switching to them or closing the one on top
+        on_focus_under_fullscreen      = 1,
+        exit_window_retains_fullscreen = true,
     },
 
     animations = { enabled = true },
@@ -135,7 +138,10 @@ hl.config({
         },
     },
 
-    binds = { scroll_event_delay = 0 },
+    binds = {
+        scroll_event_delay          = 0,
+        movefocus_cycles_fullscreen = true, -- SUPER + H/L steps through maximized windows
+    },
 
     gestures = {
         workspace_swipe_distance                 = 700,
@@ -154,6 +160,15 @@ hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 ----------------------
 ---- WINDOW RULES ----
 ----------------------
+
+-- Open every new tiled window maximized, like niri did (SUPER + F to un-maximize).
+-- Apps' own maximize requests are ignored: they would toggle it straight back off.
+hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
+hl.on("window.open", function(w)
+    if w and not w.floating then
+        hl.dispatch(hl.dsp.window.fullscreen({ window = w, mode = "maximized", action = "set" }))
+    end
+end)
 
 local function float(class, title)
     hl.window_rule({ match = { class = class, title = title }, float = true })
