@@ -59,7 +59,7 @@ hl.config({
         gaps_in     = 4,
         gaps_out    = 4,
         border_size = 2,
-        layout      = "dwindle",
+        layout      = "scrolling",
         col = {
             active_border   = primary,
             inactive_border = outline,
@@ -96,24 +96,29 @@ hl.config({
         },
     },
 
-    dwindle = { preserve_split = true },
-    master  = { mfact = 0.5 },
+    -- Like niri: every window is a full-width column in a strip that slides on the
+    -- x axis, so windows never overlap or split the screen.
+    scrolling = {
+        direction              = "right",
+        column_width           = 1.0,
+        explicit_column_widths = "0.5, 1.0", -- SUPER + F switches between these
+        wrap_focus             = false,
+        wrap_swapcol           = false,
+    },
 
     misc = {
         disable_hyprland_logo    = true,
         disable_splash_rendering = true,
         vrr                      = 0,
-        -- Keep windows maximized when switching to them or closing the one on top
-        on_focus_under_fullscreen      = 1,
-        exit_window_retains_fullscreen = true,
     },
 
     animations = { enabled = true },
 })
 
-for _, leaf in ipairs({ "windowsIn", "windowsOut", "windowsMove", "workspaces", "border" }) do
+for _, leaf in ipairs({ "windowsIn", "windowsOut", "workspaces", "border" }) do
     hl.animation({ leaf = leaf, enabled = true, speed = 1, bezier = "default" })
 end
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3, bezier = "default" }) -- the strip sliding
 hl.animation({ leaf = "fade", enabled = true, speed = 3, bezier = "default" })
 
 ---------------
@@ -137,37 +142,17 @@ hl.config({
         },
     },
 
-    binds = {
-        scroll_event_delay          = 0,
-        movefocus_cycles_fullscreen = true, -- SUPER + H/L steps through maximized windows
-    },
-
-    gestures = {
-        workspace_swipe_distance                 = 700,
-        workspace_swipe_cancel_ratio             = 0.15,
-        workspace_swipe_min_speed_to_force       = 5,
-        workspace_swipe_direction_lock           = true,
-        workspace_swipe_direction_lock_threshold = 10,
-        workspace_swipe_create_new               = true,
-    },
+    binds = { scroll_event_delay = 0 },
 })
 
 hl.device({ name = "gxt7863:00-27c6:01e0-touchpad", accel_profile = "adaptive" })
-
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
 ----------------------
 ---- WINDOW RULES ----
 ----------------------
 
--- Open every new tiled window maximized, like niri did (SUPER + F to un-maximize).
--- Apps' own maximize requests are ignored: they would toggle it straight back off.
+-- Apps can't maximize themselves: that would lift them out of the strip
 hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
-hl.on("window.open", function(w)
-    if w and not w.floating then
-        hl.dispatch(hl.dsp.window.fullscreen({ window = w, mode = "maximized", action = "set" }))
-    end
-end)
 
 local function float(class, title)
     hl.window_rule({ match = { class = class, title = title }, float = true })
@@ -237,26 +222,32 @@ bind("XF86MonBrightnessDown", noctalia("brightness-down"), held)
 
 -- Windows
 bind("SUPER + Q",             hl.dsp.window.close())
-bind("SUPER + F",             hl.dsp.window.fullscreen({ mode = "maximized" }))
+bind("SUPER + F",             hl.dsp.layout("colresize +conf")) -- half / full width
 bind("SUPER + SHIFT + F",     hl.dsp.window.fullscreen({ mode = "fullscreen" }))
 bind("SUPER + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }))
 bind("SUPER + SHIFT + T",     hl.dsp.window.float({ action = "toggle" }))
 bind("SUPER + W",             hl.dsp.group.toggle())
-bind("SUPER + bracketleft",   hl.dsp.layout("preselect l"))
-bind("SUPER + bracketright",  hl.dsp.layout("preselect r"))
 
--- Directions: SUPER focus, +SHIFT move window, +CTRL focus monitor, +SHIFT+CTRL move to monitor
+-- Directions: SUPER focus, +SHIFT move window, +CTRL focus monitor, +SHIFT+CTRL move to monitor.
+-- Left/right slide along the strip.
 local directions = {
     left = "left", down = "down", up = "up", right = "right",
     H = "left", J = "down", K = "up", L = "right",
 }
 for key, dir in pairs(directions) do
-    local mon = dir:sub(1, 1)
+    local side = dir:sub(1, 1)
+    local move = hl.dsp.window.move({ direction = dir })
+    if side == "l" or side == "r" then move = hl.dsp.layout("swapcol " .. side) end
     bind("SUPER + " .. key,                hl.dsp.focus({ direction = dir }))
-    bind("SUPER + SHIFT + " .. key,        hl.dsp.window.move({ direction = dir }))
-    bind("SUPER + CTRL + " .. key,         hl.dsp.focus({ monitor = mon }))
-    bind("SUPER + SHIFT + CTRL + " .. key, hl.dsp.window.move({ monitor = mon }))
+    bind("SUPER + SHIFT + " .. key,        move)
+    bind("SUPER + CTRL + " .. key,         hl.dsp.focus({ monitor = side }))
+    bind("SUPER + SHIFT + CTRL + " .. key, hl.dsp.window.move({ monitor = side }))
 end
+for key, side in pairs({ Page_Down = "r", U = "r", mouse_down = "r", Page_Up = "l", I = "l", mouse_up = "l" }) do
+    bind("SUPER + " .. key,        hl.dsp.layout("focus " .. side))
+    bind("SUPER + CTRL + " .. key, hl.dsp.layout("swapcol " .. side))
+end
+hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
 
 -- Resize
 local rep = { repeating = true }
@@ -267,18 +258,17 @@ bind("SUPER + SHIFT + equal", hl.dsp.window.resize({ x = 0, y = 100,  relative =
 bind("SUPER + mouse:272",     hl.dsp.window.drag(),   { mouse = true })
 bind("SUPER + mouse:273",     hl.dsp.window.resize(), { mouse = true })
 
--- Workspaces
-for i = 1, 9 do
-    bind("SUPER + " .. i,         hl.dsp.focus({ workspace = i }))
-    bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
-end
-for _, key in ipairs({ "Page_Down", "U", "mouse_down" }) do
-    bind("SUPER + " .. key,        hl.dsp.focus({ workspace = "e+1" }))
-    bind("SUPER + CTRL + " .. key, hl.dsp.window.move({ workspace = "e+1" }))
-end
-for _, key in ipairs({ "Page_Up", "I", "mouse_up" }) do
-    bind("SUPER + " .. key,        hl.dsp.focus({ workspace = "e-1" }))
-    bind("SUPER + CTRL + " .. key, hl.dsp.window.move({ workspace = "e-1" }))
+-- Workspaces: each one is its own strip of windows
+local workspaces = { "Personal", "Work" } -- SUPER + 1, SUPER + 2, ...
+for i, name in ipairs(workspaces) do
+    local function go(action)
+        return function()
+            hl.dispatch(action)
+            hl.exec_cmd(("noctalia msg osd-show stack-2 '%s'"):format(name))
+        end
+    end
+    bind("SUPER + " .. i,         go(hl.dsp.focus({ workspace = i })))
+    bind("SUPER + SHIFT + " .. i, go(hl.dsp.window.move({ workspace = i })))
 end
 
 -- Special workspaces
