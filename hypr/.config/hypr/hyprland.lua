@@ -37,14 +37,13 @@ hl.env("HYPRCURSOR_SIZE", "24")
 -------------------
 ---- AUTOSTART ----
 -------------------
--- The chat/music apps land in their special workspaces via the window rules below.
+-- Slack lands in its special workspace via the window rules below. Discord and
+-- Spotify do too, but only when opened by hand.
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("noctalia --daemon")
     hl.exec_cmd("hypridle")
     hl.exec_cmd("slack")
-    hl.exec_cmd("discord")
-    hl.exec_cmd("spotify")
 end)
 
 -----------------------
