@@ -277,6 +277,7 @@ local function close_special()
     if ws then hl.dispatch(hl.dsp.workspace.toggle_special((ws.name:gsub("^special:", "")))) end
 end
 
+local last_special = "special:slack" -- the one opened most recently
 local swipe_closes = false
 local function set_swipe(closes)
     hl.gesture({ fingers = 3, direction = "horizontal", action = closes and close_special or "scroll_move" })
@@ -286,7 +287,9 @@ set_swipe(false)
 
 local function update_swipe() -- delayed, so a swipe is never replaced while it is running
     hl.timer(function()
-        local closes = hl.get_active_special_workspace() ~= nil
+        local special = hl.get_active_special_workspace()
+        if special then last_special = special.name end
+        local closes = special ~= nil
         if closes == swipe_closes then return end
         hl.gesture({ fingers = 3, direction = "horizontal", action = "unset" })
         set_swipe(closes)
@@ -294,6 +297,18 @@ local function update_swipe() -- delayed, so a swipe is never replaced while it 
 end
 hl.on("workspace.special_active", update_swipe)
 hl.on("config.reloaded", update_swipe)
+
+-- Three fingers down: bring back the last special workspace, or close the open one.
+-- If its app has been closed since, use another one that has a window.
+local function toggle_last_special()
+    if hl.get_active_special_workspace() then return close_special() end
+    local target
+    for _, ws in ipairs(hl.get_workspaces()) do
+        if ws.special and ws.windows > 0 and (not target or ws.name == last_special) then target = ws.name end
+    end
+    if target then hl.dispatch(hl.dsp.workspace.toggle_special((target:gsub("^special:", "")))) end
+end
+hl.gesture({ fingers = 3, direction = "down", action = toggle_last_special })
 
 -- Resize
 local rep = { repeating = true }
